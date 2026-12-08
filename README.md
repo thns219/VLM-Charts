@@ -1,5 +1,4 @@
 ## Cài đặt
-
 ```bash
 git clone https://github.com/thns219/VLM-Charts.git
 cd VLM-Charts
@@ -7,11 +6,9 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1   # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 ```
-
 ## Sử dụng
 python run_demo.py
 ```
-
 **Kiểm chứng kết quả thực nghiệm:**
 
 ```bash
