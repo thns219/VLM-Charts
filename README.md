@@ -13,12 +13,6 @@ pip install -r requirements.txt
 ```
 
 ## Sử dụng
-
-**Chạy Web Demo** (yêu cầu Python 3.10+):
-
-```powershell
-$env:GEMINI_API_KEY="your_api_key"
-$env:OPENROUTER_API_KEY="your_openrouter_key"   # tùy chọn
 python run_demo.py
 ```
 
