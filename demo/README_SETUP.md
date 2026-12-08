@@ -1,36 +1,23 @@
-# Demo Setup Guide — VLM-Charts VQA Demo
+# Hướng dẫn Cài đặt & Khởi chạy Web Demo
 
-## Giới thiệu
+Ứng dụng Web VQA Demo chạy hoàn toàn trên Cloud API (không yêu cầu GPU local), hỗ trợ 2 engine:
 
-Demo hỏi đáp thị giác (VQA) cho đề tài VLM-Charts với **hai engine hoàn toàn chạy trên Cloud** — không cần GPU local.
-
-| Engine | Model | Yêu cầu | GPU cần thiết |
-|--------|-------|---------|---------------|
-| **Cloud VLM** | Gemini 2.0/2.5 Flash | `GEMINI_API_KEY` | ❌ Không |
-| **Qwen 7B (HF API)** | Qwen2.5-VL-7B-Instruct | `HF_TOKEN` | ❌ Không |
-
-> **Lưu ý:** RTX 3050 Laptop (4GB VRAM) KHÔNG đủ để chạy Qwen2.5-VL-7B local (cần ≥ 8GB VRAM).  
-> Thay vào đó, engine **Qwen 7B (HF API)** gọi mô hình qua HuggingFace Inference API — miễn phí với HF Token.
+| Engine | Model | API Key |
+|---|---|---|
+| **Gemini (Cloud VLM)** | `gemini-2.5-flash` / `gemini-2.5-flash-lite` | `GEMINI_API_KEY` (bắt buộc) |
+| **Qwen VL (Cloud API)** | `Qwen2.5-VL-72B` (OpenRouter) hoặc `Qwen2.5-VL-7B` (HF API) | `OPENROUTER_API_KEY` (ưu tiên) hoặc `HF_TOKEN` (tùy chọn) |
 
 ---
 
-## Yêu cầu hệ thống
+## 1. Cài đặt
 
-- Python 3.10+
-- Kết nối Internet
-- `GEMINI_API_KEY` — bắt buộc cho Cloud VLM (Gemini)
-- `HF_TOKEN` — tùy chọn, để dùng Qwen 7B qua HuggingFace API
-
----
-
-## Cài đặt
+Từ thư mục gốc của dự án:
 
 ```bash
-cd demo
 pip install -r requirements.txt
 ```
 
-Hoặc từ thư mục gốc:
+Hoặc cài tối thiểu cho riêng Demo:
 
 ```bash
 pip install pillow google-genai requests
@@ -38,88 +25,42 @@ pip install pillow google-genai requests
 
 ---
 
-## Khởi động
+## 2. Cấu hình API Key
 
-### Chỉ Cloud VLM (Gemini):
+Bạn có thể truyền key qua **biến môi trường** hoặc lưu vào tệp cục bộ (đã được `.gitignore` bỏ qua):
 
-```bash
-# Windows PowerShell
-$env:GEMINI_API_KEY="AIza..."
-python demo/server.py
-```
-
-```bash
-# Linux / macOS
-GEMINI_API_KEY=AIza... python demo/server.py
-```
-
-### Cloud VLM + Qwen 7B qua HuggingFace API:
-
-```bash
-# Windows PowerShell
-$env:GEMINI_API_KEY="AIza..."
-$env:HF_TOKEN="hf_xxx..."
-python demo/server.py
-```
-
-```bash
-# Linux / macOS
-GEMINI_API_KEY=AIza... HF_TOKEN=hf_xxx... python demo/server.py
-```
+- Gemini: `GEMINI_API_KEY` hoặc `api_key.txt` / `.env`
+- OpenRouter (ưu tiên cho Qwen): `OPENROUTER_API_KEY` hoặc `demo/openrouter_key.txt` / `.env`
+- HuggingFace (fallback cho Qwen): `HF_TOKEN` hoặc `demo/hf_token.txt` / `.env`
 
 ---
 
-## Mở browser
+## 3. Khởi chạy
 
-Truy cập: **http://localhost:8501** (hoặc port hiện ra trong terminal)
+### Windows (PowerShell)
 
----
-
-## Lấy HF Token (miễn phí)
-
-1. Đăng ký / đăng nhập tại [huggingface.co](https://huggingface.co)
-2. Vào **Settings → Access Tokens**
-3. Tạo token mới (Read hoặc Write)
-4. Đặt `HF_TOKEN=hf_xxx...` và khởi động lại server
-
----
-
-## Engines & Chế độ suy luận
-
-### Engine 1: Cloud VLM (Gemini API)
-- Sử dụng Gemini 2.5 Flash hoặc 2.5 Flash Lite
-- Nhanh, không cần GPU, không giới hạn VRAM
-- Hỗ trợ 3 chế độ: Adaptive / No-CoT / Standard CoT
-
-### Engine 2: Qwen 7B (HF API)
-- Gọi `Qwen/Qwen2.5-VL-7B-Instruct` qua HuggingFace Inference API (Novita router)
-- Không cần GPU local, không cần cài `transformers` / `bitsandbytes`
-- Chỉ cần `HF_TOKEN` (miễn phí)
-- Hỗ trợ 3 chế độ: Adaptive / No-CoT / Standard CoT
-
-### Chế độ suy luận
-
-| Chế độ | Mô tả | Mốc SLAKE | Mốc CharXiv |
-|--------|-------|-----------|-------------|
-| **Adaptive** | Tự thích ứng: trả lời thẳng hoặc CoT tùy câu hỏi | 52.59% | 39.60% |
-| **No-CoT** | Trả lời trực tiếp, không suy luận trung gian | 50.24% | 38.80% |
-| **Standard CoT** | Suy luận 3 bước: Quan sát → Phân tích → Kết luận | 45.90% | 36.20% |
-
-> Các mốc trên là kết quả thực nghiệm ngoại tuyến trên mô hình Qwen2.5-VL-7B sau fine-tuning.
-
----
-
-## Cấu trúc thư mục
-
+```powershell
+$env:GEMINI_API_KEY="your_gemini_api_key"
+$env:OPENROUTER_API_KEY="your_openrouter_api_key"  # tùy chọn
+python run_demo.py
 ```
+
+### Linux / macOS
+
+```bash
+GEMINI_API_KEY="your_gemini_api_key" OPENROUTER_API_KEY="your_openrouter_api_key" python run_demo.py
+```
+
+Sau khi khởi chạy, truy cập `http://localhost:8501` (hoặc cổng hiển thị trong terminal).
+
+---
+
+## 4. Cấu trúc thư mục `demo/`
+
+```text
 demo/
-├── server.py          # Backend server (Python HTTP)
-├── README_SETUP.md    # File hướng dẫn này
-├── static/
-│   ├── index.html     # Giao diện chính
-│   ├── app.js         # Logic frontend
-│   └── style.css      # CSS styling
-└── sample_images/
-    ├── charxiv/       # Ảnh biểu đồ mẫu (CharXiv)
-    └── slake/         # Ảnh y khoa mẫu (SLAKE)
+├── server.py          # Backend HTTP server (Dual-Engine Cloud API)
+├── README_SETUP.md    # Hướng dẫn cài đặt demo
+├── static/            # Giao diện web (HTML, CSS, JS)
+└── sample_images/     # Ảnh mẫu CharXiv & SLAKE
 ```

@@ -4,28 +4,25 @@
 KIẾN TRÚC & NGUYÊN LÝ HOẠT ĐỘNG CỦA BẢN DEMO (HỆ THỐNG DUAL-ENGINE - CLOUD ONLY):
 1. Kiến trúc Song Mã (Dual-Engine Architecture - 100% Cloud):
    - Engine 1 (Cloud VLM API): Sử dụng mô hình đa phương thức Gemini qua Google GenAI API
-     (gemini-2.5-flash hoặc gemini-3.5-flash-lite) để cung cấp phản hồi tương tác tức thì
+     (gemini-2.5-flash / gemini-2.5-flash-lite) để cung cấp phản hồi tương tác tức thì
      trên mọi máy tính (kể cả máy không có GPU rời hoặc GPU < 8GB VRAM).
-   - Engine 2 (Qwen 7B via HuggingFace API): Gọi mô hình Qwen2.5-VL-7B-Instruct qua
-     HuggingFace Inference API (Novita router). Không cần GPU local, chỉ cần HF_TOKEN.
-     Hỗ trợ đầy đủ 3 chế độ: Adaptive, No-CoT, Standard CoT.
+   - Engine 2 (Qwen VL via Cloud API): Gọi mô hình Qwen2.5-VL qua OpenRouter API (ưu tiên,
+     ổn định tại Việt Nam) hoặc HuggingFace Inference API (fallback). Không cần GPU local,
+     chỉ cần OPENROUTER_API_KEY hoặc HF_TOKEN. Hỗ trợ đầy đủ 3 chế độ: Adaptive, No-CoT, CoT.
 
-2. Cơ chế Định Tuyến Tự Động (Adaptive Dynamic Router):
-   - Khi chạy ở chế độ Adaptive (Tự Thích Ứng):
-     + Đối với câu hỏi tính toán, số học, tọa độ: Kích hoạt nhánh suy luận có cấu trúc 3 bước
-       (Target -> Grounding -> Deduction). Nếu nạp thành công trọng số LoRA adapter, nhánh này
-       hoạt động như Adaptive LoRA CoT; nếu chưa có LoRA, hệ thống suy luận bằng mô hình Qwen gốc
-       (Adaptive CoT) và ghi rõ xuất xứ trọng số để đảm bảo tính trung thực khoa học.
-     + Đối với câu hỏi trực quan, nhãn, văn bản: Kích hoạt nhánh Direct Zero-Shot (No-CoT)
-       nhằm trả lời ngắn gọn, trực diện, triệt tiêu hiện tượng overthinking.
-   - Khi chạy qua Cloud API: Phân tách 3 chế độ (Adaptive, No-CoT, CoT) thông qua Prompt Engineering
-     chuyên biệt mô phỏng tương đương cơ chế định tuyến của đề tài.
+2. Cơ chế Định Tuyến Tự Động (Adaptive Prompting / Dynamic Routing):
+   - Phân tách 3 chế độ (Adaptive, No-CoT, Standard CoT) thông qua chiến lược Prompting
+     chuyên biệt mô phỏng cơ chế định tuyến của đề tài:
+     + Adaptive: Trả lời trực tiếp với câu hỏi nhận diện trực quan (tránh overthinking) và
+       suy luận từng bước với câu hỏi số học/tọa độ phức tạp.
+     + No-CoT: Trả lời trực tiếp ngắn gọn, không diễn giải trung gian.
+     + Standard CoT: Suy luận tuần tự 3 bước (Quan sát -> Phân tích -> Kết luận).
 
 3. Mốc chuẩn khoa học đối chứng (Offline Benchmarks):
    - Các chỉ số tỷ lệ chính xác (Adaptive: SLAKE 52.59% / CharXiv 39.60%; No-CoT: 50.24% / 38.80%;
      CoT: 45.90% / 36.20%) là kết quả đánh giá thực nghiệm ngoại tuyến của mô hình Qwen2.5-VL-7B
-     sau tinh chỉnh trên tập kiểm thử (1.061 câu hỏi SLAKE và 500 câu hỏi CharXiv), được tích hợp
-     làm mốc tham chiếu khoa học đối chứng.
+     trên tập kiểm thử (1.061 câu hỏi SLAKE và 500 câu hỏi CharXiv), được tích hợp làm mốc
+     tham chiếu khoa học đối chứng.
 
 Khởi chạy máy chủ:
     python demo/server.py
@@ -34,6 +31,7 @@ Hoặc từ thư mục gốc:
 """
 
 import os
+import re
 import sys
 import json
 import time
@@ -41,6 +39,7 @@ import socket
 import base64
 import io
 import mimetypes
+import subprocess
 import urllib.parse
 import requests as _requests
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -161,14 +160,23 @@ try:
 except ImportError:
     genai = None
 
-# Danh sách model tương thích được ưu tiên (Flash 2.5 & 3.5 nhanh, ổn định)
+# Danh sách model Gemini tương thích được ưu tiên (Flash nhanh, ổn định)
 CANDIDATE_MODELS = [
     "gemini-2.5-flash",
-    "gemini-3.5-flash-lite",
     "gemini-2.5-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-flash-latest"
+    "gemini-2.0-flash",
+    "gemini-flash-latest",
 ]
+
+
+def is_within_directory(base_dir, target_path):
+    """Kiểm tra an toàn để ngăn chặn lỗi Path Traversal (truy cập ngoài thư mục cho phép)."""
+    try:
+        real_base = os.path.realpath(base_dir)
+        real_target = os.path.realpath(target_path)
+        return os.path.commonpath([real_base, real_target]) == real_base
+    except ValueError:
+        return False
 
 
 def find_free_port(start_port=8501, max_tries=50):
@@ -180,19 +188,19 @@ def find_free_port(start_port=8501, max_tries=50):
 
 
 def resolve_image_path(image_ref):
-    """Tìm đường dẫn ảnh thực tế, tự động fallback vào demo/sample_images nếu cần."""
+    """Tìm đường dẫn ảnh thực tế một cách an toàn, tự động fallback vào demo/sample_images nếu cần."""
     if not image_ref:
         return None
     clean = os.path.normpath(str(image_ref)).lstrip("\\/.")
 
-    # 1. Thử trực tiếp từ BASE_DIR
+    # 1. Thử trực tiếp từ BASE_DIR (chặn path traversal ra ngoài dự án)
     p1 = os.path.join(BASE_DIR, clean)
-    if os.path.exists(p1) and os.path.isfile(p1):
+    if is_within_directory(BASE_DIR, p1) and os.path.exists(p1) and os.path.isfile(p1):
         return p1
 
-    # 2. Thử trực tiếp từ DEMO_DIR
+    # 2. Thử trực tiếp từ DEMO_DIR (chặn path traversal ra ngoài demo)
     p2 = os.path.join(DEMO_DIR, clean)
-    if os.path.exists(p2) and os.path.isfile(p2):
+    if is_within_directory(DEMO_DIR, p2) and os.path.exists(p2) and os.path.isfile(p2):
         return p2
 
     # 3. Thử tìm trong sample_images
@@ -266,8 +274,6 @@ def load_pil_image(image_ref):
         return None
     return None
 
-
-import re
 
 MODE_BENCHMARKS = {
     "adaptive": {
@@ -403,9 +409,8 @@ def run_live_gemini_vqa(pil_image, question, mode="adaptive", api_key=None):
 
 
 # ==============================================================================
-# HỆ THỐNG DUAL-ENGINE: QUẢN LÝ PHẦN CỨNG & MÔ HÌNH QWEN2.5-VL CỤC BỘ
+# HỆ THỐNG DUAL-ENGINE: QWEN CLOUD API & ĐO KIỂM PHẦN CỨNG
 # ==============================================================================
-import subprocess
 
 
 def run_qwen_cloud_inference(question, image_b64, route):
@@ -457,7 +462,7 @@ def run_qwen_cloud_inference(question, image_b64, route):
         "direct": "No-CoT (Trực tiếp)",
         "no_cot": "No-CoT (Trực tiếp)",
         "cot": "Standard CoT (Từng bước)",
-        "adaptive": "Adaptive LoRA CoT" if ENGINE_STATE.get("lora_loaded") else "Adaptive CoT"
+        "adaptive": "Adaptive CoT"
     }
     meta = MODE_BENCHMARKS.get(route, MODE_BENCHMARKS.get("adaptive", {}))
 
@@ -626,212 +631,10 @@ def get_hardware_telemetry():
     }
 
 
-# Trạng thái toàn cục của hệ thống Dual-Engine
+# Trạng thái toàn cục của hệ thống Dual-Engine (Cloud Only)
 ENGINE_STATE = {
     "active_engine": "cloud",  # "cloud" hoặc "hf_qwen"
-    "local_model": None,
-    "local_processor": None,
-    "local_status": "unloaded",  # "unloaded", "loading", "ready", "error"
-    "local_error": None,
-    "lora_loaded": False,
-    "lora_path": None
 }
-
-
-def load_local_qwen_model():
-    """Tải cục bộ mô hình Qwen2.5-VL-7B-Instruct 4-bit NF4 và nạp trọng số LoRA nếu có."""
-    global ENGINE_STATE
-    if ENGINE_STATE["local_status"] == "ready" and ENGINE_STATE["local_model"] is not None:
-        return ENGINE_STATE["local_model"], ENGINE_STATE["local_processor"]
-
-    ENGINE_STATE["local_status"] = "loading"
-    try:
-        import torch
-        from transformers import Qwen2_5_VLForConditionalGeneration, AutoProcessor, BitsAndBytesConfig
-
-        model_id = "Qwen/Qwen2.5-VL-7B-Instruct"
-        print(f"[*] Đang khởi tạo nạp mô hình Qwen cục bộ: {model_id}...")
-
-        hw = get_hardware_telemetry()
-        if hw["torch_cuda"]:
-            quant_config = BitsAndBytesConfig(
-                load_in_4bit=True,
-                bnb_4bit_compute_dtype=torch.float16,
-                bnb_4bit_quant_type="nf4",
-            )
-            device_map = "auto"
-            torch_dtype = torch.float16
-        else:
-            quant_config = None
-            device_map = "cpu"
-            torch_dtype = torch.float32
-
-        model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-            model_id,
-            quantization_config=quant_config,
-            device_map=device_map,
-            torch_dtype=torch_dtype,
-            low_cpu_mem_usage=True
-        )
-        processor = AutoProcessor.from_pretrained(model_id)
-
-        # Kiểm tra nạp LoRA adapter nếu có trong thư mục models
-        lora_candidates = [
-            os.path.join(BASE_DIR, "models", "lora_adapter"),
-            os.path.join(BASE_DIR, "models", "lora_charts_output"),
-            os.path.join(BASE_DIR, "lora_output"),
-        ]
-        lora_loaded = False
-        lora_path = None
-        for candidate in lora_candidates:
-            if os.path.exists(candidate) and os.path.isdir(candidate):
-                try:
-                    from peft import PeftModel
-                    model = PeftModel.from_pretrained(model, candidate)
-                    lora_loaded = True
-                    lora_path = candidate
-                    print(f"[+] Đã nạp thành công LoRA adapter từ: {candidate}")
-                    break
-                except Exception as lora_err:
-                    print(f"[!] Không thể nạp LoRA từ {candidate}: {lora_err}")
-
-        ENGINE_STATE["local_model"] = model
-        ENGINE_STATE["local_processor"] = processor
-        ENGINE_STATE["local_status"] = "ready"
-        ENGINE_STATE["lora_loaded"] = lora_loaded
-        ENGINE_STATE["lora_path"] = lora_path
-        ENGINE_STATE["local_error"] = None
-        return model, processor
-
-    except Exception as e:
-        ENGINE_STATE["local_status"] = "error"
-        ENGINE_STATE["local_error"] = str(e)
-        raise e
-
-
-def run_local_qwen_inference(pil_image, question, mode="adaptive"):
-    """Thực thi suy luận 100% cục bộ trên mô hình Qwen2.5-VL-7B với cơ chế Router thật."""
-    t0 = time.time()
-    meta = MODE_BENCHMARKS.get(mode, MODE_BENCHMARKS["adaptive"])
-
-    # 1. Cơ chế Dynamic Router thực tế (Phân tích câu hỏi tự động)
-    routed_mode = mode
-    routed_reason = "Theo chế độ người dùng lựa chọn."
-    if mode == "adaptive":
-        # Nhận diện câu hỏi tính toán / số học vs câu hỏi nhận thức nhãn / trực quan
-        is_numerical = any(kw in question.lower() for kw in [
-            "how many", "what is the value", "difference", "average", "maximum", "minimum",
-            "sum", "calculate", "count", "score", "rate", "percentage", "%", "tính", "bao nhiêu", "đếm"
-        ])
-        if is_numerical:
-            routed_mode = "cot"
-            routed_reason = "Router tự động nhận diện câu hỏi Số học -> Kích hoạt nhánh suy luận 3 bước CoT."
-        else:
-            routed_mode = "no_cot"
-            routed_reason = "Router tự động nhận diện câu hỏi Nhãn/Văn bản -> Kích hoạt nhánh Direct Zero-Shot để triệt tiêu overthinking."
-
-    # 2. Xây dựng prompt có cấu trúc theo mô hình Qwen đề tài
-    if routed_mode == "no_cot":
-        sys_instruction = (
-            "You are looking at a chart or medical image. "
-            "Answer the question with the SHORTEST possible answer (a single word, short phrase, or number) — no explanation."
-        )
-    else:
-        sys_instruction = (
-            "Analyze the image step-by-step with structured reasoning:\n"
-            "Target: Identify the target entity or curve to observe.\n"
-            "Grounding: Read coordinate values, ticks, or visual legend markers carefully.\n"
-            "Deduction: Perform arithmetic deduction or comparison.\n"
-            "Answer: State the final concise answer."
-        )
-
-    # 3. Nạp mô hình & chuẩn bị dữ liệu
-    try:
-        model, processor = load_local_qwen_model()
-    except Exception as err:
-        hw = get_hardware_telemetry()
-        raise RuntimeError(
-            f"Không thể khởi chạy Local Qwen: {err}. "
-            f"(Phát hiện GPU: {hw['gpu_name']} - {hw['vram_gb']} GB VRAM; Yêu cầu >= 8GB VRAM). "
-            "Gợi ý: Hãy chuyển sang Cloud VLM API để trải nghiệm tức thì."
-        )
-
-    # Cập nhật nhãn lý do định tuyến chính xác theo tình trạng nạp LoRA thực tế
-    has_lora = bool(ENGINE_STATE.get("lora_loaded"))
-    if routed_mode == "cot":
-        if mode == "adaptive":
-            if has_lora:
-                routed_reason = "Router tự động nhận diện câu hỏi Số học -> Kích hoạt nhánh suy luận 3 bước Adaptive LoRA CoT (đã nạp trọng số LoRA adapter)."
-            else:
-                routed_reason = "Router tự động nhận diện câu hỏi Số học -> Kích hoạt nhánh suy luận 3 bước Adaptive CoT (mô hình Qwen gốc, chưa nạp LoRA adapter)."
-        else:
-            if has_lora:
-                routed_reason = "Chế độ Standard CoT + LoRA (suy luận 3 bước với trọng số LoRA adapter)."
-            else:
-                routed_reason = "Chế độ Standard CoT (suy luận 3 bước trên mô hình Qwen gốc, chưa nạp LoRA adapter)."
-    else:
-        if mode == "adaptive":
-            routed_reason = "Router tự động nhận diện câu hỏi Nhãn/Văn bản -> Kích hoạt nhánh Direct Zero-Shot để triệt tiêu overthinking."
-        else:
-            routed_reason = "Chế độ Direct Zero-Shot (No-CoT): Trả lời trực tiếp ngắn gọn, không giải thích."
-
-    import torch
-    from qwen_vl_utils import process_vision_info
-
-    # Giới hạn kích thước ảnh phù hợp VRAM
-    img_ready = pil_image.copy()
-    if max(img_ready.size) > 1024:
-        scale = 1024 / max(img_ready.size)
-        img_ready = img_ready.resize((int(img_ready.width * scale), int(img_ready.height * scale)))
-
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                {"type": "image", "image": img_ready},
-                {"type": "text", "text": f"{sys_instruction}\n\nQuestion: {question}\nAnswer:"}
-            ]
-        }
-    ]
-
-    text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    image_inputs, video_inputs = process_vision_info(messages)
-    inputs = processor(
-        text=[text],
-        images=image_inputs,
-        videos=video_inputs,
-        padding=True,
-        return_tensors="pt"
-    )
-
-    if torch.cuda.is_available():
-        inputs = inputs.to("cuda")
-
-    with torch.no_grad():
-        generated_ids = model.generate(**inputs, max_new_tokens=256, do_sample=False)
-        generated_ids_trimmed = [
-            out_ids[len(in_ids):] for in_ids, out_ids in zip(inputs.input_ids, generated_ids)
-        ]
-        raw_output = processor.batch_decode(
-            generated_ids_trimmed, skip_special_tokens=True, clean_up_tokenization_spaces=False
-        )[0].strip()
-
-    elapsed = round(time.time() - t0, 2)
-    clean_text = clean_latex_and_symbols(raw_output)
-
-    lora_badge = " + LoRA" if ENGINE_STATE.get("lora_loaded") else ""
-    return {
-        "pred": clean_text,
-        "thought": f"🖥️ [Local Qwen2.5-VL GPU] {routed_reason}\n\nChuỗi sinh từ mô hình cục bộ:\n{clean_text}",
-        "latency": f"{elapsed} giây (Local GPU)",
-        "model": f"Qwen2.5-VL-7B-Instruct (4-bit NF4{lora_badge})",
-        "engine": "local_qwen",
-        "mode": mode,
-        "mode_name": meta["name"],
-        "charxiv_acc": meta["charxiv_acc"],
-        "slake_acc": meta["slake_acc"],
-        "benchmark_info": f"Mô hình cục bộ Qwen2.5-VL-7B (Local GPU) | Mốc offline: SLAKE {meta['slake_acc']} · CharXiv {meta['charxiv_acc']}"
-    }
 
 
 class DemoHandler(BaseHTTPRequestHandler):
@@ -849,10 +652,6 @@ class DemoHandler(BaseHTTPRequestHandler):
             data = {
                 "active_engine": ENGINE_STATE["active_engine"],
                 "hardware": hw,
-                "local_status": ENGINE_STATE["local_status"],
-                "local_error": ENGINE_STATE["local_error"],
-                "lora_loaded": ENGINE_STATE["lora_loaded"],
-                "lora_path": ENGINE_STATE["lora_path"],
                 # Thông tin Qwen Cloud Engine
                 "qwen_configured": qwen_ready,
                 "openrouter_configured": bool(or_key),
@@ -892,12 +691,18 @@ class DemoHandler(BaseHTTPRequestHandler):
                 self.wfile.write(b"Image not found")
                 return
 
-        # Phục vụ static files (HTML, CSS, JS)
+        # Phục vụ static files (HTML, CSS, JS) với kiểm tra chặn Path Traversal
         if path == "/" or path == "/index.html":
             file_path = os.path.join(STATIC_DIR, "index.html")
         else:
-            rel = path.lstrip("/")
+            rel = urllib.parse.unquote(path).lstrip("/")
             file_path = os.path.join(STATIC_DIR, rel)
+
+        if not is_within_directory(STATIC_DIR, file_path):
+            self.send_response(403)
+            self.end_headers()
+            self.wfile.write(b"Forbidden")
+            return
 
         if os.path.exists(file_path) and os.path.isfile(file_path):
             mime, _ = mimetypes.guess_type(file_path)

@@ -1,77 +1,16 @@
 # -*- coding: utf-8 -*-
-r"""charxiv_match.py — Hàm chấm match_fixed dùng chung cho toàn bộ dự án VLM-Charts.
-Import ở mọi script: from charxiv_match import match_fixed
+"""charxiv_match.py — Re-export shim từ eval/charxiv_match.py.
 
-Cải tiến chuẩn hóa:
-  1. Ký tự Hy Lạp (\sigma -> sigma, σ -> sigma).
-  2. Bố cục subplot: "1x2" <-> "1 by 2".
-  3. Dải số có dấu gạch ngang: "1 - 2" <-> "1-2".
-  4. Tiền tố phân loại: "Case 7" <-> "7", "Subplot (b)" <-> "(b)".
-  5. Hậu tố đếm / đơn vị: "7 lines" <-> "7", "10%" <-> "10".
-  6. Dấu bằng và dấu phẩy: "t = 5" <-> "t=5".
+Giữ tương thích cho các script chạy từ thư mục gốc (from charxiv_match import match_fixed)
+trong khi đảm bảo chỉ có một nguồn mã nguồn duy nhất tại eval/charxiv_match.py.
 """
-import re
 
-NA = "not applicable"
+from eval.charxiv_match import (  # noqa: F401
+    GREEK_MAP,
+    NA,
+    WORD_TO_NUM,
+    _clean,
+    match_fixed,
+)
 
-GREEK_MAP = {
-    'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta',
-    'ε': 'epsilon', 'θ': 'theta', 'κ': 'kappa', 'λ': 'lambda',
-    'μ': 'mu', 'π': 'pi', 'σ': 'sigma', 'τ': 'tau', 'φ': 'phi', 'ω': 'omega',
-}
-
-
-def _clean(s):
-    s = str(s).strip().lower().replace('$', '')
-    for grk, eng in GREEK_MAP.items():
-        s = s.replace(grk, eng)
-    s = re.sub(r'\\(?:mathrm|mathit|text|mathbf)\{([^}]*)\}', r'\1', s)
-    s = s.replace('\\', '').replace('{', '').replace('}', '')
-    s = re.sub(r'(\d)\s*(?:by|x)\s*(\d)', r'\1 by \2', s)
-    s = re.sub(r'(\d)\s*-\s*(\d)', r'\1-\2', s)
-    s = re.sub(r'\s*=\s*', '=', s)
-    s = re.sub(r'^(?:case|subplot|option|figure|fig)\s+', '', s)
-    s = re.sub(r'\s+(?:lines?|subplots?|points?|data points?|datasets?|curves?|clusters?|obstacles?|times?)$', '', s)
-    s = re.sub(r'(\d)\s*%', r'\1', s)
-    return re.sub(r'\s+', ' ', s).strip().rstrip('.')
-
-
-WORD_TO_NUM = {
-    'zero': 0.0, 'one': 1.0, 'once': 1.0, 'two': 2.0, 'twice': 2.0,
-    'three': 3.0, 'thrice': 3.0, 'four': 4.0, 'five': 5.0, 'six': 6.0,
-    'seven': 7.0, 'eight': 8.0, 'nine': 9.0, 'ten': 10.0,
-    'eleven': 11.0, 'twelve': 12.0,
-}
-
-
-def _num(s):
-    s_clean = s.replace(' ', '').lower().rstrip('.')
-    if s_clean in WORD_TO_NUM:
-        return WORD_TO_NUM[s_clean]
-    m = re.fullmatch(r'10\^(-?\d+)', s_clean)
-    if m:
-        return 10.0 ** int(m.group(1))
-    try:
-        return float(s_clean.replace(',', ''))
-    except ValueError:
-        return None
-
-
-def match_fixed(pred, gold):
-    p, g = _clean(pred), _clean(gold)
-    if p == "":
-        return False
-    gu, pu = (g == NA), (NA in p)
-    if gu or pu:
-        return gu == pu
-    if p == g.replace('^', '') or p.replace('^', '') == g.replace('^', ''):
-        return True
-    a, b = _num(p), _num(g)
-    if a is not None and b is not None:
-        return abs(a - b) <= 1e-9 * max(1, abs(b))
-    if a is not None or b is not None:
-        return False
-    pp, gg = p.replace('^', ''), g.replace('^', '')
-    if min(len(pp), len(gg)) >= 3:
-        return gg in pp or pp in gg
-    return False
+__all__ = ["GREEK_MAP", "NA", "WORD_TO_NUM", "_clean", "match_fixed"]
