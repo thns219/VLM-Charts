@@ -28,6 +28,21 @@ python run_demo.py
 python analysis/verify_results.py
 ```
 
+## Cấu trúc dự án
+
+```text
+VLM-Charts/
+├── analysis/       # Báo cáo thực nghiệm & script kiểm chứng tái lập
+├── demo/           # Ứng dụng Web VQA Demo (Backend & Frontend)
+├── eval/           # Script đánh giá, chuẩn hóa đáp án & vẽ biểu đồ
+├── figures/        # Biểu đồ kết quả & sơ đồ kiến trúc
+├── models/         # Script huấn luyện LoRA, baseline & CoT
+├── rag/            # Pipeline Multimodal RAG & Hybrid Retrieval
+├── results/        # Dữ liệu kết quả thực nghiệm (CSV/JSON)
+├── run_demo.py     # Khởi chạy nhanh Web Demo
+└── requirements.txt
+```
+
 ## Tài liệu
 
 - [Báo cáo đánh giá thực nghiệm](analysis/ACADEMIC_EVALUATION_REPORT.md)
