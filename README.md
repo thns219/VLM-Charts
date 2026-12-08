@@ -1,7 +1,3 @@
-# VLM-Charts
-
-Hệ thống VQA sử dụng **Qwen2.5-VL-7B** kết hợp **Adaptive Dynamic Routing** và Web Demo (Gemini & Qwen VL Cloud API).
-
 ## Cài đặt
 
 ```bash
