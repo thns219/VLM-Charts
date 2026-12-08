@@ -1,4 +1,4 @@
-# Báo cáo Đánh giá Thực nghiệm — VLM-Charts
+# Báo cáo Đánh giá Thực nghiệm - VLM-Charts
 
 - **Mô hình cốt lõi:** `Qwen2.5-VL-7B-Instruct` (4-bit NF4, Greedy Decoding: `do_sample=False`, `temperature=0.0`)
 - **CharXiv ($N = 500$):** Tinh chỉnh SFT/LoRA kết hợp Adaptive Dynamic Routing
