@@ -1,6 +1,5 @@
 // ==============================================================================
-// APP.JS — Giao diện Hội Thoại Hỏi & Đáp Thị Giác VLM chuẩn phong cách Gemini
-// 100% Thuần Tiếng Việt · Lưu Lịch Sử Trò Chuyện · Click Xem Lại Ảnh · Tinh Tế
+// APP.JS — Giao diện Demo VLM-Charts (Split-Panel Workspace + Font Awesome)
 // ==============================================================================
 
 let currentImage = "/api/image?path=charxiv_all_images/validation/chart_00004.png";
@@ -11,28 +10,51 @@ let modalActiveImage = null;
 let activeEngine = "cloud"; // "cloud" | "hf_qwen"
 let hwTelemetry = null;
 let hfTokenConfigured = false;
+let qwenConfigured = false;
+let qwenVia = "OpenRouter";
 
 const MODE_CONFIG = {
   adaptive: {
     name: "Adaptive (Tự thích ứng)",
+    badge: "ADAPTIVE",
+    desc: "Tự động cân bằng tốc độ và độ sâu phân tích theo câu hỏi.",
     slake: "52.59%",
     charxiv: "39.60%"
   },
   no_cot: {
     name: "No-CoT (Trực tiếp)",
+    badge: "NO-COT",
+    desc: "Trả lời trực tiếp ngắn gọn, tối ưu tốc độ phản hồi.",
     slake: "50.24%",
     charxiv: "38.80%"
   },
   cot: {
     name: "Standard CoT (Từng bước)",
+    badge: "COT",
+    desc: "Suy luận từng bước (Chain-of-Thought) cho câu hỏi phức tạp.",
     slake: "45.90%",
     charxiv: "36.20%"
   }
 };
 
-// DOM Elements
+// DOM Elements — Header & Controls
 const modeNav = document.getElementById("modeNav");
+const modeCodeBadge = document.getElementById("modeCodeBadge");
+const reasoningDesc = document.getElementById("reasoningDesc");
 const btnNewChat = document.getElementById("btnNewChat");
+
+// DOM Elements — Left Visual Panel
+const visualCurrentName = document.getElementById("visualCurrentName");
+const btnZoomPreview = document.getElementById("btnZoomPreview");
+const btnChangeImage = document.getElementById("btnChangeImage");
+const btnEmptyUpload = document.getElementById("btnEmptyUpload");
+const visualFrame = document.getElementById("visualFrame");
+const previewStageImg = document.getElementById("previewStageImg");
+const visualEmptyState = document.getElementById("visualEmptyState");
+const samplePills = document.getElementById("samplePills");
+const attachStatusLabel = document.getElementById("attachStatusLabel");
+
+// DOM Elements — Right Chat & Input
 const chatMain = document.getElementById("chatMain");
 const welcomeContainer = document.getElementById("welcomeContainer");
 const suggestionGrid = document.getElementById("suggestionGrid");
@@ -50,7 +72,6 @@ const promptInput = document.getElementById("promptInput");
 const btnSend = document.getElementById("btnSend");
 
 // Engine & Hardware Telemetry Elements
-const engineSwitch = document.getElementById("engineSwitch");
 const btnEngineCloud = document.getElementById("btnEngineCloud");
 const btnEngineLocal = document.getElementById("btnEngineLocal");
 const hwChip = document.getElementById("hwChip");
@@ -66,22 +87,29 @@ const btnModalClose = document.getElementById("btnModalClose");
 const btnModalOpenTab = document.getElementById("btnModalOpenTab");
 const btnModalUseImage = document.getElementById("btnModalUseImage");
 
-// Hardware Diagnostic Modal Elements
+// Engine Diagnostic Modal Elements
 const hwModal = document.getElementById("hwModal");
 const btnHwModalClose = document.getElementById("btnHwModalClose");
 const btnDiagUseCloud = document.getElementById("btnDiagUseCloud");
 const btnDiagForceLocal = document.getElementById("btnDiagForceLocal");
-const diagGpuName = document.getElementById("diagGpuName");
-const diagGpuVram = document.getElementById("diagGpuVram");
 
 document.addEventListener("DOMContentLoaded", () => {
   setupEventListeners();
   updateAttachmentUI();
+  updateModeUI();
   checkEngineStatus();
 });
 
+function resolveImageSrc(imgRef) {
+  if (!imgRef) return "";
+  if (imgRef.startsWith("data:image") || imgRef.startsWith("/api/image") || imgRef.startsWith("http")) {
+    return imgRef;
+  }
+  return `/api/image?path=${encodeURIComponent(imgRef)}`;
+}
+
 function setupEventListeners() {
-  // 1. Chuyển đổi Mode / Hình thức suy luận trên Header
+  // 1. Chuyển đổi chế độ suy luận
   if (modeNav) {
     modeNav.addEventListener("click", (e) => {
       const pill = e.target.closest(".mode-pill");
@@ -89,114 +117,128 @@ function setupEventListeners() {
       modeNav.querySelectorAll(".mode-pill").forEach(p => p.classList.remove("active"));
       pill.classList.add("active");
       selectedMode = pill.dataset.mode || "adaptive";
+      updateModeUI();
       updateEngineSwitchUI();
     });
   }
 
-  // 1b. Chuyển đổi Dual-Engine: Cloud VLM vs Local Qwen 7B
+  // 2. Chuyển đổi Engine: Cloud VLM vs Qwen2.5-VL (Cloud)
   if (btnEngineCloud) {
-    btnEngineCloud.addEventListener("click", () => {
-      setEngine("cloud");
-    });
+    btnEngineCloud.addEventListener("click", () => setEngine("cloud"));
   }
-
   if (btnEngineLocal) {
-    btnEngineLocal.addEventListener("click", () => {
-      openHwModal();
-    });
-  }  // 1c. Click vào GPU Telemetry Chip để mở Modal chẩn đoán phần cứng
+    btnEngineLocal.addEventListener("click", () => openHwModal());
+  }
   if (hwChip) {
     hwChip.addEventListener("click", openHwModal);
   }
-
   if (btnHwModalClose) {
     btnHwModalClose.addEventListener("click", closeHwModal);
   }
-
   if (btnDiagUseCloud) {
     btnDiagUseCloud.addEventListener("click", () => {
       setEngine("cloud");
       closeHwModal();
     });
   }
-
   if (btnDiagForceLocal) {
     btnDiagForceLocal.addEventListener("click", () => {
       setEngine("hf_qwen");
       closeHwModal();
     });
   }
-
   if (hwModal) {
     hwModal.addEventListener("click", (e) => {
       if (e.target === hwModal) closeHwModal();
     });
   }
 
-  // 2. Nút Cuộc trò chuyện mới
+  // 3. Đoạn chat mới
   if (btnNewChat) {
     btnNewChat.addEventListener("click", resetToNewChat);
   }
 
-  // 3. Đính kèm ảnh từ máy tính (Sửa lỗi cho phép chọn lại cùng 1 ảnh)
-  if (btnAttach && fileInput) {
-    btnAttach.addEventListener("click", () => fileInput.click());
+  // 4. Đính kèm / Thay ảnh từ máy tính
+  const triggerUpload = () => fileInput && fileInput.click();
+  if (btnAttach) btnAttach.addEventListener("click", triggerUpload);
+  if (btnChangeImage) btnChangeImage.addEventListener("click", triggerUpload);
+  if (btnEmptyUpload) btnEmptyUpload.addEventListener("click", triggerUpload);
+
+  if (fileInput) {
     fileInput.addEventListener("change", (e) => {
       if (e.target.files && e.target.files[0]) {
         handleUploadedFile(e.target.files[0]);
       }
-      fileInput.value = ""; // Reset giá trị để sự kiện change luôn kích hoạt
+      fileInput.value = "";
     });
   }
 
-  // 4. Bỏ chọn ảnh đính kèm
+  // 5. Bỏ chọn ảnh đính kèm
   if (btnRemoveAttach) {
     btnRemoveAttach.addEventListener("click", (e) => {
-      e.stopPropagation(); // Không kích hoạt click xem ảnh của attachChip
+      e.stopPropagation();
       currentImage = null;
       currentImageName = "";
-      if (attachmentPreviewBar) attachmentPreviewBar.style.display = "none";
+      updateAttachmentUI();
     });
   }
 
-  // 5. Nhấp vào Chip ảnh đính kèm để xem lại ảnh phóng to
+  // 6. Phóng to ảnh từ chip hoặc khung xem trước bên trái
+  const openCurrentPreview = () => {
+    if (!currentImage) return;
+    openImageModal(resolveImageSrc(currentImage), currentImageName || "Hình ảnh đính kèm");
+  };
+
   if (attachChip) {
     attachChip.addEventListener("click", (e) => {
       if (e.target.closest("#btnRemoveAttach")) return;
-      if (currentImage) {
-        const src = currentImage.startsWith("data:image")
-          ? currentImage
-          : (currentImage.startsWith("/api/image") ? currentImage : `/api/image?path=${encodeURIComponent(currentImage)}`);
-        openImageModal(src, currentImageName || "Hình ảnh đính kèm");
-      }
+      openCurrentPreview();
+    });
+  }
+  if (visualFrame) visualFrame.addEventListener("click", openCurrentPreview);
+  if (btnZoomPreview) btnZoomPreview.addEventListener("click", openCurrentPreview);
+
+  // 7. Chuyển nhanh ảnh mẫu ở thanh dưới bên trái
+  if (samplePills) {
+    samplePills.addEventListener("click", (e) => {
+      const pill = e.target.closest(".sample-pill");
+      if (!pill) return;
+      const img = pill.dataset.img;
+      const name = pill.dataset.name || pill.textContent.trim();
+      currentImage = resolveImageSrc(img);
+      currentImageName = name;
+      updateAttachmentUI();
     });
   }
 
-  // 6. Chọn thẻ gợi ý (Suggestion Cards)
+  // 8. Chọn thẻ câu hỏi mẫu (Quick-fill)
   if (suggestionGrid) {
     suggestionGrid.addEventListener("click", (e) => {
       const card = e.target.closest(".suggestion-card");
       if (!card) return;
 
       const img = card.dataset.img;
-      const q = card.dataset.q;
-      const cat = card.querySelector(".sugg-category") ? card.querySelector(".sugg-category").textContent : "Ảnh mẫu";
+      const q = card.dataset.q || "";
+      const name = card.dataset.name || "Ảnh mẫu";
 
-      currentImage = `/api/image?path=${encodeURIComponent(img)}`;
-      currentImageName = cat;
-      updateAttachmentUI();
+      if (img) {
+        currentImage = resolveImageSrc(img);
+        currentImageName = name;
+        updateAttachmentUI();
+      }
 
-      promptInput.value = q;
-      autoResizeTextarea();
-      submitChat();
+      if (promptInput) {
+        promptInput.value = q;
+        autoResizeTextarea();
+        promptInput.focus();
+      }
     });
   }
 
-  // 7. Gửi câu hỏi
+  // 9. Gửi câu hỏi
   if (btnSend) {
     btnSend.addEventListener("click", submitChat);
   }
-
   if (promptInput) {
     promptInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -207,16 +249,11 @@ function setupEventListeners() {
     promptInput.addEventListener("input", autoResizeTextarea);
   }
 
-  // 8. Các sự kiện cho Modal Phóng To Ảnh (Lightbox)
-  if (btnModalClose) {
-    btnModalClose.addEventListener("click", closeImageModal);
-  }
-
+  // 10. Modal Phóng To Ảnh (Lightbox)
+  if (btnModalClose) btnModalClose.addEventListener("click", closeImageModal);
   if (imageModal) {
     imageModal.addEventListener("click", (e) => {
-      if (e.target === imageModal) {
-        closeImageModal();
-      }
+      if (e.target === imageModal) closeImageModal();
     });
   }
 
@@ -255,6 +292,12 @@ function setupEventListeners() {
   }
 }
 
+function updateModeUI() {
+  const cfg = MODE_CONFIG[selectedMode] || MODE_CONFIG.adaptive;
+  if (modeCodeBadge) modeCodeBadge.textContent = cfg.badge;
+  if (reasoningDesc) reasoningDesc.textContent = cfg.desc;
+}
+
 // ==============================================================================
 // Modal Xem Ảnh (Lightbox)
 // ==============================================================================
@@ -267,13 +310,11 @@ function openImageModal(imgSrc, title = "Xem hình ảnh chi tiết") {
 }
 
 function closeImageModal() {
-  if (imageModal) {
-    imageModal.style.display = "none";
-  }
+  if (imageModal) imageModal.style.display = "none";
 }
 
 // ==============================================================================
-// Quản lý Dual-Engine & Chẩn đoán phần cứng GPU
+// Quản lý Dual-Engine & Trạng thái API
 // ==============================================================================
 function openHwModal() {
   if (hwModal) hwModal.style.display = "flex";
@@ -282,9 +323,6 @@ function openHwModal() {
 function closeHwModal() {
   if (hwModal) hwModal.style.display = "none";
 }
-
-let qwenConfigured = false;
-let qwenVia = "OpenRouter";
 
 async function checkEngineStatus() {
   try {
@@ -317,7 +355,6 @@ function updateHardwareChipUI() {
     hwChip.title = "Chưa cấu hình API Key cho Qwen · Chỉ Cloud VLM khả dụng";
   }
 
-  // Cập nhật diagHfStatus nếu có
   const diagHfStatus = document.getElementById("diagHfStatus");
   if (diagHfStatus) {
     diagHfStatus.textContent = qwenConfigured ? `Đã sẵn sàng (${qwenVia})` : "Chưa cấu hình";
@@ -330,25 +367,31 @@ function updateHardwareChipUI() {
 }
 
 function updateEngineSwitchUI() {
+  const cfg = MODE_CONFIG[selectedMode] || MODE_CONFIG.adaptive;
   if (btnEngineCloud && btnEngineLocal) {
     if (activeEngine === "hf_qwen") {
       btnEngineLocal.classList.add("active");
       btnEngineCloud.classList.remove("active");
       if (footerNote) {
-        footerNote.innerHTML = `Mô hình: <strong>Qwen2.5-VL (${qwenVia})</strong> · Chế độ: <strong>${selectedMode.toUpperCase()}</strong> · Mốc chuẩn: SLAKE 52.59% · CharXiv 39.60%`;
+        footerNote.innerHTML = `
+          <span class="footer-left">Mô hình: <strong>Qwen2.5-VL (${qwenVia})</strong></span>
+          <span class="footer-right">Mốc chuẩn: SLAKE <strong>${cfg.slake}</strong> &middot; CharXiv <strong>${cfg.charxiv}</strong></span>
+        `;
       }
     } else {
       btnEngineCloud.classList.add("active");
       btnEngineLocal.classList.remove("active");
       if (footerNote) {
-        footerNote.innerHTML = `Mô hình: <strong>Cloud VLM (Gemini API)</strong> · Chế độ: <strong>${selectedMode.toUpperCase()}</strong> · Mốc chuẩn: SLAKE 52.59% · CharXiv 39.60%`;
+        footerNote.innerHTML = `
+          <span class="footer-left">Mô hình: <strong>Cloud VLM (Gemini API)</strong></span>
+          <span class="footer-right">Mốc chuẩn: SLAKE <strong>${cfg.slake}</strong> &middot; CharXiv <strong>${cfg.charxiv}</strong></span>
+        `;
       }
     }
   }
 }
 
 async function setEngine(engine) {
-  // Normalize: map hf_qwen properly
   const engineKey = (engine === "hf_qwen" || engine === "local_qwen") ? "hf_qwen" : "cloud";
   try {
     const res = await fetch("/api/set_engine", {
@@ -359,7 +402,6 @@ async function setEngine(engine) {
     const data = await res.json();
     if (data.active_engine) {
       activeEngine = data.active_engine;
-      // Nếu chọn Qwen mà chưa có Key → hiện cảnh báo
       if (activeEngine === "hf_qwen" && !qwenConfigured) {
         showToast("Cần đặt OPENROUTER_API_KEY hoặc HF_TOKEN để dùng Qwen VL.");
       }
@@ -386,26 +428,55 @@ function showToast(msg) {
 function autoResizeTextarea() {
   if (!promptInput) return;
   promptInput.style.height = "auto";
-  promptInput.style.height = Math.min(promptInput.scrollHeight, 140) + "px";
+  promptInput.style.height = Math.min(promptInput.scrollHeight, 130) + "px";
 }
 
 function updateAttachmentUI() {
-  if (!currentImage) {
+  const hasImage = Boolean(currentImage);
+  const src = hasImage ? resolveImageSrc(currentImage) : "";
+
+  // Update Left Visual Panel
+  if (visualCurrentName) {
+    visualCurrentName.textContent = hasImage ? (currentImageName || "Hình ảnh đính kèm") : "Chưa chọn ảnh";
+  }
+  if (previewStageImg && visualFrame && visualEmptyState) {
+    if (hasImage) {
+      previewStageImg.src = src;
+      visualFrame.style.display = "flex";
+      visualEmptyState.style.display = "none";
+    } else {
+      previewStageImg.src = "";
+      visualFrame.style.display = "none";
+      visualEmptyState.style.display = "flex";
+    }
+  }
+  if (attachStatusLabel) {
+    attachStatusLabel.textContent = hasImage ? "Đang đính kèm" : "Chưa đính kèm";
+  }
+
+  // Highlight matching sample pill
+  if (samplePills) {
+    samplePills.querySelectorAll(".sample-pill").forEach(pill => {
+      const pillSrc = resolveImageSrc(pill.dataset.img);
+      if (hasImage && (src === pillSrc || currentImage === pill.dataset.img)) {
+        pill.classList.add("active");
+      } else {
+        pill.classList.remove("active");
+      }
+    });
+  }
+
+  // Update Bottom Input Attachment Bar
+  if (!hasImage) {
     if (attachmentPreviewBar) attachmentPreviewBar.style.display = "none";
     return;
   }
   if (attachmentPreviewBar) attachmentPreviewBar.style.display = "flex";
   if (attachName) attachName.textContent = currentImageName || "Hình ảnh đính kèm";
-  if (attachThumb) {
-    if (currentImage.startsWith("data:image") || currentImage.startsWith("/api/image") || currentImage.startsWith("http")) {
-      attachThumb.src = currentImage;
-    } else {
-      attachThumb.src = `/api/image?path=${encodeURIComponent(currentImage)}`;
-    }
-  }
+  if (attachThumb) attachThumb.src = src;
 }
 
-// Xử lý nạp ảnh từ máy tính (Tối ưu canvas để gửi nhanh, không bị đơ)
+// Xử lý nạp ảnh từ máy tính (Tối ưu canvas)
 function handleUploadedFile(file) {
   if (!file || !file.type.startsWith("image/")) {
     alert("Vui lòng chọn một tệp hình ảnh hợp lệ (PNG, JPG, WEBP, v.v.).");
@@ -413,14 +484,13 @@ function handleUploadedFile(file) {
   }
 
   if (attachmentPreviewBar) attachmentPreviewBar.style.display = "flex";
-  if (attachName) attachName.textContent = `Đang xử lý ảnh: ${file.name}...`;
+  if (attachName) attachName.textContent = `Đang xử lý: ${file.name}...`;
 
   const reader = new FileReader();
   reader.onload = (e) => {
     const rawDataUrl = e.target.result;
     const img = new Image();
     img.onload = () => {
-      // Giới hạn cạnh lớn nhất ở 1600px để gửi nhanh qua mạng mà vẫn giữ trọn vẹn độ nét
       const maxDim = 1600;
       let w = img.width;
       let h = img.height;
@@ -465,11 +535,9 @@ function resetToNewChat() {
   }
 }
 
-// Chuyển đổi Markdown và LaTeX thô thành HTML Tiếng Việt hiển thị đẹp mắt, rõ ràng
 function formatResponseToHtml(rawText) {
   if (!rawText) return "---";
 
-  // 1. Loại bỏ các ký tự LaTeX thô
   let text = rawText
     .replace(/\\\(/g, "").replace(/\\\)/g, "")
     .replace(/\$\$/g, "").replace(/\$/g, "")
@@ -480,7 +548,6 @@ function formatResponseToHtml(rawText) {
     .replace(/\\ge/g, "≥")
     .replace(/\\approx/g, "≈");
 
-  // 2. Chuyển đổi từng dòng
   const lines = text.split("\n");
   const htmlParts = [];
 
@@ -491,26 +558,20 @@ function formatResponseToHtml(rawText) {
       continue;
     }
 
-    // Escape HTML cơ bản để an toàn
     let safe = trimmed
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
 
-    // In đậm **text**
     safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-
-    // Code `text`
     safe = safe.replace(/`([^`]+)`/g, "<code>$1</code>");
 
-    // Gạch đầu dòng * hoặc -
     if (trimmed.startsWith("* ") || trimmed.startsWith("- ")) {
       const content = safe.replace(/^(\*|-)\s+/, "");
       htmlParts.push(`<div class="ans-bullet"><span class="bullet-dot">•</span><span>${content}</span></div>`);
       continue;
     }
 
-    // Danh sách đánh số 1. 2. 3.
     const numMatch = safe.match(/^(\d+\.)\s+(.*)$/);
     if (numMatch) {
       htmlParts.push(`<div class="ans-bullet"><span class="bullet-num">${numMatch[1]}</span><span>${numMatch[2]}</span></div>`);
@@ -523,9 +584,6 @@ function formatResponseToHtml(rawText) {
   return htmlParts.join("");
 }
 
-// ==============================================================================
-// Đưa tin nhắn người dùng vào khung chat (Có thể click vào ảnh để xem lại)
-// ==============================================================================
 function appendUserTurn(questionText, imageSrc, imageName = "Hình ảnh đính kèm") {
   if (welcomeContainer) welcomeContainer.style.display = "none";
 
@@ -541,7 +599,7 @@ function appendUserTurn(questionText, imageSrc, imageName = "Hình ảnh đính 
     imgTag = `
       <div class="user-img-box" title="Nhấn để xem lại ảnh phóng to">
         <img src="${imageSrc}" class="user-img-preview" alt="Ảnh đính kèm" />
-        <span class="img-zoom-tag">Nhấn để phóng to ảnh</span>
+        <span class="img-zoom-tag"><i class="fa-solid fa-magnifying-glass-plus"></i> Phóng to ảnh</span>
       </div>
     `;
   }
@@ -553,12 +611,9 @@ function appendUserTurn(questionText, imageSrc, imageName = "Hình ảnh đính 
     </div>
   `;
 
-  // Thêm sự kiện click để xem lại ảnh phóng to
   const imgBox = turn.querySelector(".user-img-box");
   if (imgBox) {
-    imgBox.addEventListener("click", () => {
-      openImageModal(imageSrc, imageName);
-    });
+    imgBox.addEventListener("click", () => openImageModal(imageSrc, imageName));
   }
 
   messagesList.appendChild(turn);
@@ -571,8 +626,8 @@ function appendLoadingTurn(modeName) {
   loading.id = "activeLoadingTurn";
 
   const loadingText = activeEngine === "hf_qwen"
-    ? "Qwen2.5-VL-7B đang suy luận qua HuggingFace Inference API..."
-    : "Mô hình đang phân tích điểm ảnh và suy luận trực tiếp qua Cloud VLM API...";
+    ? "Qwen2.5-VL đang phân tích hình ảnh và suy luận..."
+    : "Mô hình đang phân tích điểm ảnh và suy luận qua Cloud VLM API...";
 
   loading.innerHTML = `
     <div class="bot-header-meta">
@@ -603,7 +658,7 @@ function appendBotTurn(data, modeCfg) {
   const latency = data.latency || "---";
   const formattedAnswer = formatResponseToHtml(data.pred || "---");
   const thoughtText = data.thought || "Mô hình đưa ra kết quả trực tiếp dựa trên nhận diện thị giác thời gian thực.";
-  const modelTag = data.model || (activeEngine === "hf_qwen" ? "Qwen2.5-VL-7B (HF API)" : "Cloud VLM");
+  const modelTag = data.model || (activeEngine === "hf_qwen" ? "Qwen2.5-VL (Cloud)" : "Cloud VLM");
 
   turn.innerHTML = `
     <div class="bot-header-meta">
@@ -611,14 +666,14 @@ function appendBotTurn(data, modeCfg) {
         <span class="meta-mode-badge">${modeName}</span>
         <span class="meta-model-badge">${modelTag}</span>
       </div>
-      <span class="meta-latency">${latency}</span>
+      <span class="meta-latency"><i class="fa-regular fa-clock"></i> ${latency}</span>
     </div>
     <div class="bot-bubble">
       <div class="answer-content">
         ${formattedAnswer}
       </div>
       <details class="exp-details">
-        <summary class="exp-summary">Giải thích chi tiết & Mốc chuẩn</summary>
+        <summary class="exp-summary"><i class="fa-solid fa-circle-info"></i> Giải thích chi tiết &amp; Mốc chuẩn</summary>
         <div class="exp-details-body">
           <div class="exp-bench-row">
             Mốc thực nghiệm Qwen offline: SLAKE <strong>${slake}</strong> · CharXiv <strong>${charxiv}</strong>
@@ -642,7 +697,9 @@ function appendBotError(errorMsg) {
 
   turn.innerHTML = `
     <div class="bot-header-meta">
-      <span class="meta-mode-badge" style="color:#b91c1c; border-color:#fecaca; background:#fef2f2;">Lỗi xử lý</span>
+      <span class="meta-mode-badge" style="color:#b91c1c; border-color:#fecaca; background:#fef2f2;">
+        <i class="fa-solid fa-circle-exclamation"></i> Lỗi xử lý
+      </span>
     </div>
     <div class="error-bubble">
       ${errorMsg}
@@ -667,25 +724,17 @@ async function submitChat() {
     return;
   }
 
-  // Tự động phân tích nếu người dùng gửi ảnh mà không gõ câu hỏi
   if (!text) {
     text = "Hãy quan sát và phân tích chi tiết nội dung của hình ảnh này.";
   }
 
   const modeCfg = MODE_CONFIG[selectedMode] || MODE_CONFIG.adaptive;
-  const imgSrc = currentImage.startsWith("data:image")
-    ? currentImage
-    : (currentImage.startsWith("/api/image") ? currentImage : `/api/image?path=${encodeURIComponent(currentImage)}`);
-
+  const imgSrc = resolveImageSrc(currentImage);
   const imgName = currentImageName || "Hình ảnh đính kèm";
 
-  // 1. Đưa câu hỏi người dùng vào khung chat (cho phép click để xem lại ảnh phóng to)
   appendUserTurn(text, imgSrc, imgName);
-
-  // 2. Hiển thị loading
   appendLoadingTurn(modeCfg.name);
 
-  // Reset input
   promptInput.value = "";
   promptInput.style.height = "auto";
   btnSend.disabled = true;
@@ -718,9 +767,7 @@ async function submitChat() {
       return;
     }
 
-    // 3. Đưa câu trả lời vào khung chat
     appendBotTurn(data, modeCfg);
-
   } catch (err) {
     console.error("Lỗi VQA:", err);
     appendBotError(`Chi tiết lỗi: ${err.message || "Không thể kết nối đến máy chủ suy luận."}`);

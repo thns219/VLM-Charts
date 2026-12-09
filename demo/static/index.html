@@ -6,127 +6,223 @@
   <title>Hệ thống Hỏi Đáp Thị Giác VLM (VQA)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <link rel="stylesheet" href="style.css">
 </head>
-<body class="gemini-layout">
+<body class="vlm-layout">
 
-  <!-- Header Bar -->
-  <header class="gemini-header">
+  <!-- Top Header Bar -->
+  <header class="top-header">
     <div class="header-left">
-      <span class="brand-title">Hỏi Đáp Thị Giác VLM</span>
-      <div class="engine-switch" id="engineSwitch">
-        <button type="button" class="btn-engine active" data-engine="cloud" id="btnEngineCloud" title="Chạy qua Cloud Gemini API (nhanh, nhẹ, không tốn VRAM)">Cloud VLM</button>
-        <button type="button" class="btn-engine" data-engine="hf_qwen" id="btnEngineLocal" title="Mô hình Qwen2.5-VL qua OpenRouter Cloud · Không cần GPU máy">Qwen2.5-VL (Cloud)</button>
+      <div class="brand-logo" aria-hidden="true">
+        <i class="fa-regular fa-eye"></i>
+      </div>
+      <div class="brand-text">
+        <h1 class="brand-title">Hỏi Đáp Thị Giác VLM</h1>
       </div>
     </div>
 
-    <!-- Mode Selector Navigation -->
-    <div class="mode-nav" id="modeNav">
-      <button type="button" class="mode-pill active" data-mode="adaptive" title="Adaptive: Tự thích ứng theo dạng câu hỏi (SLAKE 52.59% · CharXiv 39.60%)">
-        Tự thích ứng
-      </button>
-      <button type="button" class="mode-pill" data-mode="no_cot" title="No-CoT: Trả lời trực tiếp ngắn gọn (SLAKE 50.24% · CharXiv 38.80%)">
-        Trực tiếp
-      </button>
-      <button type="button" class="mode-pill" data-mode="cot" title="Standard CoT: Suy luận từng bước (SLAKE 45.90% · CharXiv 36.20%)">
-        Từng bước
-      </button>
-    </div>
-
     <div class="header-right">
+      <!-- Engine Switcher -->
+      <div class="engine-switch" id="engineSwitch">
+        <button type="button" class="btn-engine active" data-engine="cloud" id="btnEngineCloud" title="Chạy qua Cloud Gemini API (nhanh, nhẹ, không tốn VRAM)">
+          Cloud VLM
+        </button>
+        <button type="button" class="btn-engine" data-engine="hf_qwen" id="btnEngineLocal" title="Mô hình Qwen2.5-VL qua Cloud API · Không cần GPU máy">
+          Qwen2.5-VL (Cloud)
+        </button>
+      </div>
+
       <!-- Qwen VL API Status Chip -->
       <button type="button" class="hw-chip" id="hwChip" title="Trạng thái mô hình Qwen VL · Nhấn để xem chi tiết">
         <span class="hw-dot dot-checking" id="hwDot"></span>
         <span class="hw-text" id="hwText">Qwen VL</span>
       </button>
 
+      <!-- New Chat Button -->
       <button type="button" class="btn-new-chat" id="btnNewChat">
-        Đoạn chat mới
+        <i class="fa-regular fa-square-plus"></i>
+        <span>Chat mới</span>
       </button>
     </div>
   </header>
 
-  <!-- Main Chat Conversation View -->
-  <main class="chat-main" id="chatMain">
-    <div class="chat-scroll-area" id="chatScrollArea">
+  <!-- Main Two-Column Workspace -->
+  <main class="workspace-grid">
 
-      <!-- Welcome Empty State (Gemini style) -->
-      <div class="welcome-container" id="welcomeContainer">
-        <h1 class="welcome-heading">Hệ thống Hỏi Đáp Thị Giác VLM</h1>
-        <p class="welcome-sub">
-          Đầu vào: Hình ảnh và Câu hỏi &rarr; Đầu ra: Phân tích & Trả lời tự nhiên bằng mô hình VLM
-        </p>
-
-        <!-- Suggestion Prompt Cards -->
-        <div class="suggestion-grid" id="suggestionGrid">
-          <div class="suggestion-card" data-img="charxiv_all_images/validation/chart_00004.png" data-q="Giải thích nội dung của biểu đồ này">
-            <div class="sugg-category">Biểu đồ Khoa học (CharXiv)</div>
-            <div class="sugg-text">Giải thích nội dung của biểu đồ Covid này</div>
-          </div>
-
-          <div class="suggestion-card" data-img="charxiv_all_images/validation/chart_00014.png" data-q="Đối với biểu đồ con hopper:stand, giá trị episode return tối đa đạt được xấp xỉ ở thời điểm 10h là bao nhiêu?">
-            <div class="sugg-category">Tính toán Số học (CharXiv)</div>
-            <div class="sugg-text">Đo giá trị episode return tối đa của hopper:stand</div>
-          </div>
-
-          <div class="suggestion-card" data-img="imgs/xmlab124/source.jpg" data-q="Hình ảnh X-quang này có phát hiện bất thường hoặc tổn thương nào không?">
-            <div class="sugg-category">Y khoa SLAKE (Med-VQA)</div>
-            <div class="sugg-text">Hình ảnh X-quang phổi này có bất thường không?</div>
-          </div>
-
-          <div class="suggestion-card" data-img="imgs/xmlab102/source.jpg" data-q="Hình ảnh chụp cắt lớp vi tính này có chứa gan không?">
-            <div class="sugg-category">Y khoa SLAKE (Med-VQA)</div>
-            <div class="sugg-text">Ảnh chụp cắt lớp vi tính này có chứa gan không?</div>
-          </div>
+    <!-- LEFT PANEL: Visual Input & Preview -->
+    <section class="visual-panel" aria-label="Xem trước hình ảnh đầu vào">
+      <div class="visual-panel-header">
+        <div class="visual-title-group">
+          <i class="fa-regular fa-image" style="color: var(--accent-navy);"></i>
+          <span class="visual-current-name" id="visualCurrentName">Biểu đồ Covid (CharXiv)</span>
+        </div>
+        <div class="visual-actions">
+          <button type="button" class="btn-icon-square" id="btnZoomPreview" title="Phóng to hình ảnh">
+            <i class="fa-solid fa-magnifying-glass"></i>
+          </button>
+          <button type="button" class="btn-change-img" id="btnChangeImage" title="Tải ảnh khác từ máy tính">
+            <i class="fa-regular fa-image"></i>
+            <span>Thay ảnh</span>
+          </button>
         </div>
       </div>
 
-      <!-- Chat Messages Container -->
-      <div class="messages-list" id="messagesList"></div>
+      <!-- Dotted Grid Image Stage -->
+      <div class="visual-stage" id="visualStage">
+        <div class="visual-frame" id="visualFrame" title="Nhấn để phóng to ảnh">
+          <img id="previewStageImg" src="/api/image?path=charxiv_all_images/validation/chart_00004.png" alt="Hình ảnh đầu vào VLM" />
+        </div>
+        <div class="visual-empty-state" id="visualEmptyState" style="display: none;">
+          <i class="fa-regular fa-images"></i>
+          <p>Chưa có hình ảnh nào được chọn</p>
+          <button type="button" class="btn-empty-upload" id="btnEmptyUpload">
+            <i class="fa-solid fa-upload"></i> Chọn ảnh từ máy tính
+          </button>
+        </div>
+      </div>
 
-    </div>
+      <!-- Bottom Quick-Sample Switcher -->
+      <div class="visual-panel-footer">
+        <div class="sample-pills" id="samplePills">
+          <button type="button" class="sample-pill active" data-img="charxiv_all_images/validation/chart_00004.png" data-name="Biểu đồ Covid (CharXiv)">
+            Biểu đồ Covid
+          </button>
+          <button type="button" class="sample-pill" data-img="charxiv_all_images/validation/chart_00014.png" data-name="hopper:stand (CharXiv)">
+            hopper:stand
+          </button>
+          <button type="button" class="sample-pill" data-img="imgs/xmlab124/source.jpg" data-name="X-quang phổi (SLAKE)">
+            X-quang phổi
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: Reasoning Mode, Suggestions/Chat & Input Dock -->
+    <section class="interaction-panel">
+
+      <!-- Reasoning Mode Card -->
+      <div class="reasoning-card">
+        <div class="reasoning-header">
+          <div class="reasoning-title">
+            <i class="fa-solid fa-sliders"></i>
+            <span>Chế độ suy luận</span>
+          </div>
+        </div>
+
+        <div class="mode-nav" id="modeNav">
+          <button type="button" class="mode-pill active" data-mode="adaptive" title="Adaptive: Tự thích ứng theo dạng câu hỏi (SLAKE 52.59% · CharXiv 39.60%)">
+            Tự thích ứng
+          </button>
+          <button type="button" class="mode-pill" data-mode="no_cot" title="No-CoT: Trả lời trực tiếp ngắn gọn (SLAKE 50.24% · CharXiv 38.80%)">
+            Trực tiếp
+          </button>
+          <button type="button" class="mode-pill" data-mode="cot" title="Standard CoT: Suy luận từng bước (SLAKE 45.90% · CharXiv 36.20%)">
+            Từng bước
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Middle Area: Welcome Suggestions OR Chat Messages -->
+      <div class="chat-scroll-area" id="chatMain">
+        <!-- Welcome Empty State -->
+        <div class="welcome-container" id="welcomeContainer">
+          <div class="sugg-section-header">
+            <span class="sugg-section-title">Câu hỏi mẫu</span>
+          </div>
+
+          <div class="suggestion-grid" id="suggestionGrid">
+            <div class="suggestion-card" data-img="charxiv_all_images/validation/chart_00004.png" data-name="Biểu đồ Covid (CharXiv)" data-q="Giải thích nội dung của biểu đồ này">
+              <div class="sugg-card-top">
+                <span class="sugg-category cat-charxiv">CharXiv</span>
+                <i class="fa-solid fa-arrow-up-right-from-square sugg-arrow"></i>
+              </div>
+              <div class="sugg-text">Giải thích nội dung biểu đồ Covid</div>
+            </div>
+
+            <div class="suggestion-card" data-img="charxiv_all_images/validation/chart_00014.png" data-name="hopper:stand (CharXiv)" data-q="Đối với biểu đồ con hopper:stand, giá trị episode return tối đa đạt được xấp xỉ ở thời điểm 10h là bao nhiêu?">
+              <div class="sugg-card-top">
+                <span class="sugg-category cat-charxiv">CharXiv</span>
+                <i class="fa-solid fa-arrow-up-right-from-square sugg-arrow"></i>
+              </div>
+              <div class="sugg-text">Đo episode return tối đa của hopper:stand</div>
+            </div>
+
+            <div class="suggestion-card" data-img="imgs/xmlab124/source.jpg" data-name="X-quang phổi (SLAKE)" data-q="Hình ảnh X-quang này có phát hiện bất thường hoặc tổn thương nào không?">
+              <div class="sugg-card-top">
+                <span class="sugg-category cat-slake">SLAKE</span>
+                <i class="fa-solid fa-arrow-up-right-from-square sugg-arrow"></i>
+              </div>
+              <div class="sugg-text">X-quang phổi này có bất thường không?</div>
+            </div>
+
+            <div class="suggestion-card" data-img="imgs/xmlab102/source.jpg" data-name="Ảnh CT gan (SLAKE)" data-q="Hình ảnh chụp cắt lớp vi tính này có chứa gan không?">
+              <div class="sugg-card-top">
+                <span class="sugg-category cat-slake">SLAKE</span>
+                <i class="fa-solid fa-arrow-up-right-from-square sugg-arrow"></i>
+              </div>
+              <div class="sugg-text">Ảnh CT này có chứa gan không?</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chat Messages Container -->
+        <div class="messages-list" id="messagesList"></div>
+      </div>
+
+      <!-- Bottom Docked Input Box -->
+      <div class="input-dock">
+        <div class="input-card">
+          <!-- Attached Image Status Bar -->
+          <div class="attachment-preview-bar" id="attachmentPreviewBar">
+            <div class="attach-chip" id="attachChip" title="Nhấn để xem ảnh phóng to">
+              <i class="fa-regular fa-image attach-chip-icon"></i>
+              <img id="attachThumb" src="/api/image?path=charxiv_all_images/validation/chart_00004.png" alt="Ảnh đính kèm" style="display:none;" />
+              <span class="attach-name" id="attachName">Biểu đồ Covid (CharXiv)</span>
+            </div>
+            <div class="attach-right-tools">
+              <button type="button" class="btn-remove-attach" id="btnRemoveAttach" title="Bỏ chọn ảnh">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Textarea Input -->
+          <div class="input-body">
+            <input type="file" id="fileInput" accept="image/*" style="display:none;" />
+            <textarea
+              id="promptInput"
+              rows="2"
+              placeholder="Nhập câu hỏi về hình ảnh..."
+            ></textarea>
+          </div>
+
+          <!-- Input Action Footer -->
+          <div class="input-actions-bar">
+            <div class="input-actions-left">
+              <button type="button" class="btn-attach" id="btnAttach" title="Tải ảnh từ máy tính (PNG, JPG)">
+                <i class="fa-regular fa-image"></i>
+                <span>Đính kèm ảnh</span>
+              </button>
+            </div>
+
+            <button type="button" class="btn-send" id="btnSend" title="Gửi câu hỏi">
+              <span>Gửi</span>
+              <i class="fa-regular fa-paper-plane"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Bottom Benchmark Footer -->
+        <div class="footer-note" id="footerNote">
+          <span class="footer-left">Cloud VLM (Gemini)</span>
+          <span class="footer-right">SLAKE 52.59% &middot; CharXiv 39.60%</span>
+        </div>
+      </div>
+
+    </section>
   </main>
-
-  <!-- Bottom Floating Chat Input Area (Gemini Docked Box) -->
-  <footer class="chat-footer">
-    <div class="input-container">
-
-      <!-- Attached Image Chip Preview -->
-      <div class="attachment-preview-bar" id="attachmentPreviewBar">
-        <div class="attach-chip" id="attachChip" title="Nhấn để xem ảnh phóng to">
-          <img id="attachThumb" src="/api/image?path=charxiv_all_images/validation/chart_00004.png" alt="Ảnh đính kèm" />
-          <span class="attach-name" id="attachName">Biểu đồ Covid (CharXiv)</span>
-          <span class="attach-view-hint">Xem ảnh</span>
-          <button type="button" class="btn-remove-attach" id="btnRemoveAttach" title="Bỏ chọn ảnh">×</button>
-        </div>
-        <div class="attach-hint">Ảnh đang được đính kèm vào cuộc trò chuyện</div>
-      </div>
-
-      <!-- Floating Input Capsule -->
-      <div class="input-capsule" id="inputCapsule">
-        <input type="file" id="fileInput" accept="image/*" style="display:none;" />
-
-        <button type="button" class="btn-attach" id="btnAttach" title="Tải ảnh từ máy tính (PNG, JPG)">
-          Đính kèm ảnh
-        </button>
-
-        <textarea 
-          id="promptInput" 
-          rows="1" 
-          placeholder="Nhập câu hỏi về hình ảnh... (Nhấn Enter để gửi, Shift+Enter để xuống dòng)"
-        ></textarea>
-
-        <button type="button" class="btn-send" id="btnSend" title="Gửi câu hỏi">
-          Gửi
-        </button>
-      </div>
-
-      <div class="footer-note" id="footerNote">
-        Giao diện tương tác trực tiếp qua Gemini API · Mốc chuẩn thực nghiệm ngoại tuyến (Qwen2.5-VL-7B): SLAKE 52.59% · CharXiv 39.60% (Adaptive Routing)
-      </div>
-    </div>
-  </footer>
 
   <!-- Modal Xem Lại Ảnh Phóng To (Image Viewer Lightbox) -->
   <div class="image-modal-backdrop" id="imageModal" style="display: none;">
@@ -138,13 +234,13 @@
         </div>
         <div class="image-modal-actions">
           <button type="button" class="btn-modal-action" id="btnModalUseImage" title="Sử dụng lại hình ảnh này cho câu hỏi tiếp theo">
-            Dùng ảnh này
+            <i class="fa-solid fa-check"></i> Dùng ảnh này
           </button>
           <button type="button" class="btn-modal-action" id="btnModalOpenTab" title="Mở ảnh trong tab trình duyệt mới">
-            Mở tab mới
+            <i class="fa-solid fa-up-right-from-square"></i> Mở tab mới
           </button>
           <button type="button" class="btn-modal-close" id="btnModalClose" title="Đóng (Esc)">
-            ✕
+            <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
       </div>
@@ -154,48 +250,51 @@
     </div>
   </div>
 
-  <!-- Modal Thông Tin HuggingFace API (HF Token Info Modal) -->
+  <!-- Modal Thông Tin Engine & API (Engine Status Modal) -->
   <div class="image-modal-backdrop" id="hwModal" style="display: none;">
     <div class="hw-modal-dialog">
       <div class="hw-modal-header">
-        <div class="hw-modal-title">Qwen 7B qua HuggingFace Inference API</div>
-        <button type="button" class="btn-modal-close" id="btnHwModalClose" title="Đóng">✕</button>
+        <div class="hw-modal-title">
+          <i class="fa-solid fa-microchip"></i> Cấu hình Engine Suy luận VLM
+        </div>
+        <button type="button" class="btn-modal-close" id="btnHwModalClose" title="Đóng">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
       </div>
       <div class="hw-modal-body">
         <div class="hw-info-card">
           <div class="hw-info-row">
-            <span class="hw-label">Mô hình:</span>
-            <span class="hw-val">Qwen2.5-VL-7B-Instruct</span>
+            <span class="hw-label">Mô hình Qwen:</span>
+            <span class="hw-val">Qwen2.5-VL-7B / 72B (Cloud)</span>
           </div>
           <div class="hw-info-row">
             <span class="hw-label">Nhà cung cấp:</span>
-            <span class="hw-val">HuggingFace Inference API (Novita)</span>
+            <span class="hw-val">OpenRouter / HuggingFace Inference API</span>
           </div>
           <div class="hw-info-row">
             <span class="hw-label">Yêu cầu GPU:</span>
             <span class="hw-val highlight-val">Không cần GPU local</span>
           </div>
           <div class="hw-info-row">
-            <span class="hw-label">Trạng thái HF Token:</span>
+            <span class="hw-label">Trạng thái Qwen API:</span>
             <span class="hw-val" id="diagHfStatus">Đang kiểm tra...</span>
           </div>
         </div>
         <div class="hw-warning-box" id="hwModalWarning" style="display:none;">
-          <strong>Cần HF_TOKEN:</strong> Để dùng Qwen 7B qua HuggingFace API, hãy đặt biến môi trường
-          <code>HF_TOKEN=hf_xxx...</code> rồi khởi động lại server. Token miễn phí tại
-          <strong>huggingface.co/settings/tokens</strong>.
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <strong>Cần API Key:</strong> Để dùng Qwen2.5-VL qua Cloud, hãy đặt biến môi trường
+          <code>OPENROUTER_API_KEY</code> hoặc <code>HF_TOKEN</code> rồi khởi động lại server.
         </div>
         <p class="hw-guide-text">
-          Engine <strong>Qwen 7B (HF API)</strong> gọi mô hình Qwen2.5-VL-7B-Instruct qua HuggingFace Inference API — 
-          không cần GPU local, không cần cài transformers/bitsandbytes. Chỉ cần HF_TOKEN (miễn phí).
+          Engine <strong>Qwen2.5-VL (Cloud)</strong> chạy trực tiếp qua OpenRouter / HuggingFace Inference API — không cần GPU local, không cần cài đặt nặng.
         </p>
       </div>
       <div class="hw-modal-footer">
         <button type="button" class="btn-diag-primary" id="btnDiagUseCloud">
-          Dùng Cloud VLM (Gemini · Khuyến nghị · Phản hồi tức thì)
+          <i class="fa-solid fa-cloud"></i> Dùng Cloud VLM (Gemini · Khuyến nghị)
         </button>
         <button type="button" class="btn-diag-secondary" id="btnDiagForceLocal">
-          Dùng Qwen 7B (HF API) · Cần HF_TOKEN
+          <i class="fa-solid fa-bolt"></i> Dùng Qwen2.5-VL (Cloud)
         </button>
       </div>
     </div>
