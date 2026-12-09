@@ -6,6 +6,12 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1   # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+**Tải bộ dữ liệu đầy đủ (SLAKE & CharXiv)** từ GitHub Releases (nếu cần chạy đánh giá):
+
+```bash
+python download_datasets.py
+```
 ## Sử dụng
 python run_demo.py
 ```
