@@ -9,10 +9,7 @@ REPO = "thns219/VLM-Charts"
 DEFAULT_TAG = "v1.0-datasets"
 DATASETS = {
     "slake": (["slake_data.zip"], "slake_data"),
-    "charxiv": (
-        ["charxiv_part1.zip", "charxiv_part2.zip", "charxiv_part3.zip", "charxiv_part4.zip"],
-        "charxiv_all_images",
-    ),
+    "charxiv": (["charxiv_all_images.zip"], "charxiv_all_images"),
 }
 
 
