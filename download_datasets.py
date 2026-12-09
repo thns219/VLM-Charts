@@ -8,8 +8,11 @@ import zipfile
 REPO = "thns219/VLM-Charts"
 DEFAULT_TAG = "v1.0-datasets"
 DATASETS = {
-    "slake": ("slake_data.zip", "slake_data"),
-    "charxiv": ("charxiv_all_images.zip", "charxiv_all_images"),
+    "slake": (["slake_data.zip"], "slake_data"),
+    "charxiv": (
+        ["charxiv_part1.zip", "charxiv_part2.zip", "charxiv_part3.zip", "charxiv_part4.zip"],
+        "charxiv_all_images",
+    ),
 }
 
 
@@ -42,17 +45,18 @@ def main() -> None:
     keys = [args.only] if args.only else list(DATASETS.keys())
 
     for key in keys:
-        zip_name, target_folder = DATASETS[key]
-        zip_path = os.path.join(root_dir, zip_name)
-        url = f"https://github.com/{REPO}/releases/download/{args.tag}/{zip_name}"
+        zip_list, target_folder = DATASETS[key]
+        for zip_name in zip_list:
+            zip_path = os.path.join(root_dir, zip_name)
+            url = f"https://github.com/{REPO}/releases/download/{args.tag}/{zip_name}"
 
-        download_file(url, zip_path)
-        print(f"Đang giải nén vào {target_folder}/ ...")
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(root_dir)
+            download_file(url, zip_path)
+            print(f"Đang giải nén {zip_name} vào {target_folder}/ ...")
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(root_dir)
 
-        if not args.keep_zip and os.path.exists(zip_path):
-            os.remove(zip_path)
+            if not args.keep_zip and os.path.exists(zip_path):
+                os.remove(zip_path)
         print(f"Hoàn tất: {target_folder}/")
 
 
