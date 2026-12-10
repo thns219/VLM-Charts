@@ -157,8 +157,10 @@ DEFAULT_API_KEY = get_gemini_api_key()
 # Thử import google.genai
 try:
     from google import genai
+    from google.genai import types
 except ImportError:
     genai = None
+    types = None
 
 # Danh sách model Gemini tương thích được ưu tiên (Flash nhanh, ổn định)
 CANDIDATE_MODELS = [
@@ -375,35 +377,59 @@ def run_live_gemini_vqa(pil_image, question, mode="adaptive", api_key=None):
     t0 = time.time()
     last_err = None
 
-    if pil_image.width > 1200 or pil_image.height > 1200:
+    if pil_image.width > 1024 or pil_image.height > 1024:
         pil_image = pil_image.copy()
-        pil_image.thumbnail((1200, 1200))
+        pil_image.thumbnail((1024, 1024))
+
+    # Nén JPEG để giảm dung lượng upload lên API (nhanh hơn nhiều so với PNG mặc định)
+    img_buf = io.BytesIO()
+    pil_image.convert("RGB").save(img_buf, format="JPEG", quality=85)
+    img_part = (
+        types.Part.from_bytes(data=img_buf.getvalue(), mime_type="image/jpeg")
+        if types is not None
+        else pil_image
+    )
+
+    # Giảm thinking_budget trên gemini-2.5-flash để phản hồi nhanh (tránh ngâm 15-30s)
+    gen_config = None
+    if types is not None:
+        budget = 512 if mode == "cot" else 0
+        gen_config = types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_budget=budget)
+        )
 
     for model_name in CANDIDATE_MODELS:
-        try:
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=[prompt, pil_image]
-            )
-            elapsed = round(time.time() - t0, 2)
-            raw_text = (resp.text or "").strip()
+        for attempt in range(2):
+            try:
+                kwargs = {"model": model_name, "contents": [prompt, img_part]}
+                if gen_config is not None and "2.5" in model_name:
+                    kwargs["config"] = gen_config
+                resp = client.models.generate_content(**kwargs)
+                elapsed = round(time.time() - t0, 2)
+                raw_text = (resp.text or "").strip()
 
-            if raw_text:
-                clean_text = clean_latex_and_symbols(raw_text)
-                return {
-                    "pred": clean_text,
-                    "thought": meta["thought"],
-                    "latency": f"{elapsed} giây",
-                    "model": model_name,
-                    "mode": mode,
-                    "mode_name": meta["name"],
-                    "charxiv_acc": meta["charxiv_acc"],
-                    "slake_acc": meta["slake_acc"],
-                    "benchmark_info": f"Mốc thực nghiệm Qwen offline: SLAKE: {meta['slake_acc']} | CharXiv: {meta['charxiv_acc']}"
-                }
-        except Exception as e:
-            last_err = e
-            continue
+                if raw_text:
+                    clean_text = clean_latex_and_symbols(raw_text)
+                    return {
+                        "pred": clean_text,
+                        "thought": meta["thought"],
+                        "latency": f"{elapsed} giây",
+                        "model": model_name,
+                        "mode": mode,
+                        "mode_name": meta["name"],
+                        "charxiv_acc": meta["charxiv_acc"],
+                        "slake_acc": meta["slake_acc"],
+                        "benchmark_info": f"Mốc thực nghiệm Qwen offline: SLAKE: {meta['slake_acc']} | CharXiv: {meta['charxiv_acc']}"
+                    }
+                break
+            except Exception as e:
+                last_err = e
+                err_msg = str(e)
+                is_transient = any(code in err_msg for code in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED"))
+                if is_transient and attempt == 0:
+                    time.sleep(0.5)
+                    continue
+                break
 
     raise RuntimeError(f"Lỗi gọi Gemini API: {last_err}")
 
@@ -763,16 +789,30 @@ class DemoHandler(BaseHTTPRequestHandler):
                     raise ValueError("Không thể tìm thấy hoặc đọc hình ảnh đầu vào.")
 
                 # Gọi trực tiếp mô hình AI thật theo Engine được chọn
-                if engine in ("local_qwen", "hf_qwen"):
-                    # Encode ảnh sang base64 để gửi qua HF API
+                def _to_b64(img):
                     buf = io.BytesIO()
-                    pil_img.save(buf, format="JPEG", quality=90)
-                    image_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-                    response_data = run_hf_qwen_inference(question, image_b64, mode)
+                    img.save(buf, format="JPEG", quality=90)
+                    return base64.b64encode(buf.getvalue()).decode("utf-8")
+
+                if engine in ("local_qwen", "hf_qwen"):
+                    response_data = run_hf_qwen_inference(question, _to_b64(pil_img), mode)
                     if "error" in response_data:
                         raise RuntimeError(response_data["error"])
                 else:
-                    response_data = run_live_gemini_vqa(pil_img, question, mode=mode, api_key=custom_key)
+                    try:
+                        response_data = run_live_gemini_vqa(pil_img, question, mode=mode, api_key=custom_key)
+                    except Exception as gemini_err:
+                        # Tự động chuyển sang Qwen Cloud nếu Gemini quá tải/lỗi và đã cấu hình Qwen key
+                        if get_openrouter_api_key() or get_hf_token():
+                            response_data = run_hf_qwen_inference(question, _to_b64(pil_img), mode)
+                            if "error" in response_data:
+                                raise gemini_err
+                            response_data["thought"] = (
+                                f"[Tự động dự phòng sang Qwen Cloud do Gemini tạm thời quá tải]\n"
+                                f"{response_data.get('thought', '')}"
+                            )
+                        else:
+                            raise gemini_err
 
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
